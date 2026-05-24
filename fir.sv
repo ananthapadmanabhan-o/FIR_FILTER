@@ -1,50 +1,66 @@
-module fir #(
+module fir_filter #(
 	parameter int INPUT_WIDTH = 8,
 	parameter int COEFF_WIDTH = 8,
+	parameter int NUM_TAPS	= 6,
 	
-	parameter int OUTPUT_WIDTH = INPUT_WIDTH + COEFF_WIDTH + 2,
-	parameter logic signed [COEFF_WIDTH-1:0] COEFF0 = -1, 
-	parameter logic signed [COEFF_WIDTH-1:0] COEFF1 = 2,
-	parameter logic signed [COEFF_WIDTH-1:0] COEFF2 = -1, 
-	parameter logic signed [COEFF_WIDTH-1:0] COEFF3 = 0
+	parameter logic signed 
+	[COEFF_WIDTH-1:0] COEFF_ARRAY [0:NUM_TAPS-1] = '{-1,2,4,2,-1,3},
+	
+	parameter int OUTPUT_WIDTH = INPUT_WIDTH + COEFF_WIDTH + $clog2(NUM_TAPS)
 )(
 	input logic clk,
 	input logic rst,
+	
 	input logic signed [INPUT_WIDTH-1:0] i_data,
 	
 	output logic signed [OUTPUT_WIDTH-1:0] o_data
 );
 
-
-logic signed [INPUT_WIDTH-1:0] sample_reg [0:3];
-logic signed [INPUT_WIDTH + COEFF_WIDTH -1:0] product_stage [0:3];
-
-logic signed [INPUT_WIDTH + COEFF_WIDTH:0] sum_stage [0:1];
-
+/////////////////////////////////////////////////////////////////////
+// sampling process
+/////////////////////////////////////////////////////////////////////
+logic signed [INPUT_WIDTH-1:0] sample_reg [0:NUM_TAPS-1];
 
 
 always_ff @(posedge clk) begin
 	if (rst) begin
-		for (int i=0; i<4; i++) begin
+		for (int i = 0; i < NUM_TAPS; i++) begin
 			sample_reg[i] <= '0;
 		end
 	end else begin
-		for (int i=3; i>0; i--) begin
+		for (int i = NUM_TAPS -1; i > 0; i--) begin
 			sample_reg[i] <= sample_reg[i-1];
 		end
 		sample_reg[0] <= i_data;
 	end
 end
 
-assign product_stage[0] = sample_reg[0] * COEFF0;
-assign product_stage[1] = sample_reg[1] * COEFF1;
-assign product_stage[2] = sample_reg[2] * COEFF2;
-assign product_stage[3] = sample_reg[3] * COEFF3;
+/////////////////////////////////////////////////////////////////////
+// Multiply process
+/////////////////////////////////////////////////////////////////////
 
+localparam int PRODUCT_WIDTH = INPUT_WIDTH + COEFF_WIDTH;
 
-assign sum_stage[0] = product_stage[0] + product_stage[1];
-assign sum_stage[1] = product_stage[2] + product_stage[3];
+logic signed [PRODUCT_WIDTH-1:0] product_stage [0:NUM_TAPS-1];
 
-assign o_data = sum_stage[0] + sum_stage[1];
+always_comb begin
+	for (int i = 0; i < NUM_TAPS; i++) begin
+		product_stage[i] = sample_reg[i] * COEFF_ARRAY[i];
+	end
+end
+
+/////////////////////////////////////////////////////////////////////
+// ADDER stage
+/////////////////////////////////////////////////////////////////////
+logic signed [OUTPUT_WIDTH-1:0] final_sum;
+
+always_comb begin
+	final_sum = '0;
+	for (int i = 0; i < NUM_TAPS; i++) begin 
+		final_sum +=  product_stage[i];
+	end
+end
+
+assign o_data = final_sum;
 
 endmodule
